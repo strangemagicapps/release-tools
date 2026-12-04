@@ -66,6 +66,10 @@ diff and prompt with three choices:
 If the notes are already current, it says so and exits. If no notes file
 exists for the current version yet, it tells you to run `bump` first.
 
+Refreshing commits and pushes to `main`, so `r` (and `--notes-file`)
+only works with `main` checked out. On any other branch, or an old
+`v`-tag checked out to rebuild it, choose `k` or abort.
+
 It does **not** create any tag. It does **not** trigger a build.
 
 Run it when late commits have landed, or when you've hand-edited the notes,
