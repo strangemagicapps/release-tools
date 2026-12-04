@@ -16,7 +16,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: ShellCheck
-        run: shellcheck release.sh
+        run: shellcheck release.sh ci_scripts/ci_post_clone.sh templates/ci_post_clone.sh
 
       - name: Install Claude Code
         run: npm install --global @anthropic-ai/claude-code

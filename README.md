@@ -11,46 +11,87 @@ drives them.
 | `release.sh` | The `bump`, `refresh-notes`, `check-schema`, `archive` and `ship` subcommands |
 | `cliff.toml` | git-cliff config for GitHub release notes |
 | `cliff-appstore.toml` | git-cliff config for App Store notes (`release-notes/vX.Y.Z.md`) |
-| `release.config.example` | The per-app settings `release.sh` and the skill read |
+| `ci_scripts/ci_post_clone.sh` | Xcode Cloud post-clone step: build number, and a provisional version between `ship` and the next `bump` |
+| `.github/workflows/release.yml` | Reusable workflow: publishes a GitHub Release for a `v*` tag |
 | `skills/release/` | The `/release` Claude Code skill |
+| `templates/` | The per-app files to copy into an app |
+| `release.config.example` | The per-app settings `release.sh` and the skill read |
+| `RELEASING.md` | How versions, builds and tags move, with worked examples |
 
 ## Using it in an app
 
-1. Add this repository as a submodule:
+An app keeps the submodule and four small files. Run these from the
+app's repository root.
+
+1. **Add the submodule**, pinned to a release tag:
 
    ```sh
    git submodule add https://github.com/strangemagicapps/release-tools Scripts/release-tools
+   git -C Scripts/release-tools checkout v1
    ```
 
-2. Copy `release.config.example` to the app's root as `release.config`
-   and set `app_name`, plus `notes_voice`, and `schema_paths` and
-   `cloudkit_container` if the app syncs SwiftData through CloudKit.
-3. Keep `Version.xcconfig`, with a `MARKETING_VERSION = x.y.z` line, at
-   the app's root.
-4. Link the skill into the app's project skills, and commit the link:
+2. **`release.config`**: copy `Scripts/release-tools/release.config.example`
+   to the root and set `app_name` and `notes_voice`, plus `schema_paths`
+   and `cloudkit_container` if the app syncs SwiftData through CloudKit.
+3. **`.github/workflows/release.yml`**: copy
+   `Scripts/release-tools/templates/release.yml`. It calls the reusable
+   workflow here, pinned to `@v1`, whenever a `v*` tag is pushed.
+4. **`ci_scripts/ci_post_clone.sh`**: copy
+   `Scripts/release-tools/templates/ci_post_clone.sh` and keep it
+   executable. Xcode Cloud only runs a script at that path, so the stub
+   hands over to the shared one. An app can keep its own other
+   `ci_scripts/` files (such as `ci_post_xcodebuild.sh`) alongside.
+5. **The `/release` skill**: link it into the project's skills.
 
    ```sh
    mkdir -p .claude/skills
    ln -s ../../Scripts/release-tools/skills/release .claude/skills/release
-   git add .claude/skills/release
    ```
 
-5. Run the script from anywhere in the app's repository:
-
-   ```sh
-   Scripts/release-tools/release.sh bump --dry-run
-   ```
+6. **Remove the old copies**: `Scripts/release.sh`, `cliff.toml` and
+   `cliff-appstore.toml` at the root. Keep `Version.xcconfig`, with its
+   `MARKETING_VERSION = x.y.z` line, at the root, and keep
+   `release-notes/`.
+7. **Point the app's docs here**: the app's `RELEASING.md` (or its
+   CLAUDE.md) should say releases run through
+   `Scripts/release-tools/release.sh` and link to `RELEASING.md` here,
+   keeping only what is particular to the app.
+8. Commit, then check: `Scripts/release-tools/release.sh bump --dry-run`.
 
 `release.sh` finds the git-cliff configs beside itself, so the app needs
 no copies of its own. It needs `git-cliff` (`brew install git-cliff`).
 
 ### On a fresh clone
 
-Run `git submodule update --init` (or clone with
-`--recurse-submodules`). Until the submodule is checked out the skill
-link points at nothing and `/release` doesn't appear. Nothing else is
-needed: Claude Code loads project skills from `.claude/skills/` once
-the folder is trusted.
+Clone with `--recurse-submodules`, or run `git submodule update --init`
+afterwards. Until the submodule is checked out, `release.sh` is missing
+and the skill link points at nothing. Nothing else is needed: Claude
+Code loads project skills from `.claude/skills/` once the folder is
+trusted. On Xcode Cloud, the post-clone stub runs
+`git submodule update --init` itself if the submodule isn't there yet.
+
+### Updating the pin
+
+The submodule commit pins `release.sh`, the cliff configs, the
+post-clone script and the skill; the `@v1` in `release.yml` pins the
+workflow. To move to a newer release:
+
+```sh
+git -C Scripts/release-tools fetch --tags
+git -C Scripts/release-tools checkout v1.2.0   # or the moving v1 tag
+git add Scripts/release-tools
+git commit -m "chore: update release-tools to v1.2.0"
+```
+
+A new major version (`v2`) also means changing `@v1` in
+`.github/workflows/release.yml`.
+
+### Versioning this repository
+
+Each release gets a full tag (`v1.0.0`, `v1.1.0`, ...) and moves the
+major tag (`v1`) to it, so `@v1` picks up compatible changes. A change
+an app must act on, such as a new required `release.config` key or a
+renamed file, needs a new major version.
 
 ## Scripted runs
 
