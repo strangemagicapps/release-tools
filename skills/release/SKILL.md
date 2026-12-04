@@ -1,7 +1,7 @@
 ---
 name: release
-description: Run an app's release with release-tools. Proposes the bump level, polishes the App Store notes in the app's voice, and calls release.sh to commit and tag. Use for bump, refresh-notes, archive or ship.
-argument-hint: "[bump|refresh-notes|archive|ship]"
+description: Run an app's release with release-tools. Proposes the bump level, polishes the App Store notes in the app's voice, and calls release.sh to commit and tag. Use for bump, refresh-notes, archive, internal or ship.
+argument-hint: "[bump|refresh-notes|archive|internal|ship]"
 disable-model-invocation: true
 ---
 
@@ -88,6 +88,18 @@ another pass.
 3. Show the build tag it will push and the commit, and ask to go ahead.
 4. Run `release.sh archive --yes --keep-notes`. `--keep-notes` stops
    it replacing the polished notes with git-cliff's draft.
+
+## internal
+
+An internal TestFlight build of HEAD. No version change, no notes.
+
+1. Run `release.sh internal --dry-run`. It shows the tag, the commit
+   and branch, and the commits since the last `build/*` or `internal/*`
+   tag.
+2. Turn those commits into a short preview of what testers will get:
+   features, improvements and fixes, in plain words. Say if HEAD isn't
+   on `main`, or if there are no commits since the last build.
+3. Ask to go ahead, then run `release.sh internal --yes`.
 
 ## ship
 
