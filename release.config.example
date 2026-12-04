@@ -1,0 +1,16 @@
+# release.config — how release.sh describes this app.
+#
+# Copy this file to the root of the app's repository as `release.config`.
+# Each setting is a `key = value` line. The value is the rest of the line;
+# quotes are optional. Lines starting with # are comments.
+
+# Required. Used in messages and temporary file names.
+app_name = MyApp
+
+# Optional. SwiftData schema files to check for new @Model properties
+# before archiving, as git pathspecs (several may be given, separated by
+# spaces). Leave it out and check-schema reports it isn't configured.
+# schema_paths = MyApp/SwiftData/Schema/*.swift
+
+# Optional. The CloudKit container named in the schema checklist.
+# cloudkit_container = iCloud.com.example.MyApp
