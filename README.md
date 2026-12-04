@@ -8,7 +8,7 @@ drives them.
 
 | File | Purpose |
 |---|---|
-| `release.sh` | The `bump`, `refresh-notes`, `check-schema`, `archive` and `ship` subcommands |
+| `release.sh` | The `bump`, `refresh-notes`, `check-schema`, `archive`, `internal` and `ship` subcommands |
 | `cliff.toml` | git-cliff config for GitHub release notes |
 | `cliff-appstore.toml` | git-cliff config for App Store notes (`release-notes/vX.Y.Z.md`) |
 | `ci_scripts/ci_post_clone.sh` | Xcode Cloud post-clone step: build number, and a provisional version between `ship` and the next `bump` |
@@ -108,10 +108,10 @@ and no `--yes` fails with exit status 1.
 
 ## The `/release` skill
 
-`/release bump`, `/release refresh-notes`, `/release archive` and
-`/release ship` (or plain `/release` to see where things stand). The
-skill runs the step with `--dry-run`, proposes a bump level with its
-reasons, rewrites git-cliff's App Store draft in the app's
+`/release bump`, `/release refresh-notes`, `/release archive`, `/release
+internal` and `/release ship` (or plain `/release` to see where things
+stand). The skill runs the step with `--dry-run`, proposes a bump level
+with its reasons, rewrites git-cliff's App Store draft in the app's
 `notes_voice`, shows what it changed, and only after approval calls
 `release.sh` with `--yes` (and `--notes-file`). It never tags, commits
 or pushes by itself, and stops at a CloudKit schema checklist. It runs

@@ -22,9 +22,11 @@ echo "Set CURRENT_PROJECT_VERSION to $CI_BUILD_NUMBER"
 # last-wins, so appending here overrides the literal at the top of the
 # file. Nothing is committed back to git.
 #
-# Tag-triggered builds (build/X.Y.Z-N) skip this — those are deliberate
+# Archive builds (build/X.Y.Z-N tags) skip this — those are deliberate
 # submissions, and a closed train there should fail loudly so the user
-# fixes it at the source (run `bump` before `archive`).
+# fixes it at the source (run `bump` before `archive`). Internal builds
+# (internal/<date>.<n> tags, from `release.sh internal`) are dogfood like
+# main-commit builds, so they get the provisional version too.
 #
 # Note: release.sh's `current_version` reads the *first* MARKETING_VERSION
 # line, so this CI-only override is invisible to the script.
@@ -34,7 +36,7 @@ echo "Set CURRENT_PROJECT_VERSION to $CI_BUILD_NUMBER"
 # Without this fetch the rev-parse below silently returns non-zero and
 # the bump never fires — exactly the failure mode that produced the
 # original ITMS-90186 rejection on the first attempt at this fix.
-if [ -z "$CI_TAG" ]; then
+if [ -z "$CI_TAG" ] || [[ "$CI_TAG" == internal/* ]]; then
     MARKETING_VERSION=$(grep '^MARKETING_VERSION' Version.xcconfig | head -1 | awk -F= '{print $2}' | tr -d ' ')
     echo "Checking whether train v$MARKETING_VERSION has shipped..."
 

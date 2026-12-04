@@ -6,7 +6,7 @@
 # root (see release.config.example), and its version lives in
 # `Version.xcconfig`. The git-cliff configs sit beside this script.
 #
-# Five subcommands. Run them independently — bumping the version, refreshing
+# Six subcommands. Run them independently — bumping the version, refreshing
 # notes, checking the CloudKit schema, and producing a build are deliberately
 # separate actions.
 #
@@ -43,11 +43,16 @@
 #       or because you've edited the notes by hand — archive shows the diff
 #       and prompts you to refresh, keep the committed notes, or abort.
 #
+#   release.sh internal
+#       Ask Xcode Cloud for an internal TestFlight build of HEAD. Pushes
+#       an internal/<date>.<n> tag; Xcode Cloud's internal workflow must
+#       watch that tag pattern. Changes no version and needs no notes.
+#
 #   release.sh ship
 #       Mark that the current MARKETING_VERSION actually shipped. Pushes
 #       a v<version> tag, which triggers the GitHub Release workflow.
 #
-# All five accept --dry-run. For scripted runs (a Claude Code skill, say):
+# All six accept --dry-run. For scripted runs (a Claude Code skill, say):
 #
 #   --yes               Answer yes at every confirmation prompt. At the
 #                       refresh/keep/abort notes prompt that means refresh,
@@ -93,6 +98,7 @@ Commands:
   refresh-notes              Refresh release-notes/v<version>.md if stale. No build.
   check-schema               List @Model properties added since the last ship tag.
   archive                    Push build/<version>-<n> tag. Triggers Xcode Cloud.
+  internal                   Push internal/<date>.<n> tag. Internal TestFlight build.
   ship                       Push v<version> tag. Triggers GitHub Release.
 
 Options:
@@ -606,6 +612,75 @@ Run '$SELF bump [patch|minor|major]' to start the next train, then re-run archiv
     green "Pushed $tag."
 }
 
+# ── internal ────────────────────────────────────────────────────────────────
+
+cmd_internal() {
+    local dry_run=false
+    for arg in "$@"; do
+        case "$arg" in
+            --dry-run) dry_run=true ;;
+            -h|--help) usage 0 ;;
+            *)         usage ;;
+        esac
+    done
+
+    require_clean_tree
+
+    # An internal build syncs with the same CloudKit Production schema as
+    # any other TestFlight build, so the same check applies.
+    check_cloudkit_schema quiet "$dry_run" \
+        || die "aborting — re-run after deploying the CloudKit schema."
+
+    git fetch --tags --quiet origin 2>/dev/null || true
+
+    # One series of tags per day: internal/2026-12-04.1, .2, ...
+    local today highest next tag
+    today=$(date +%Y-%m-%d)
+    highest=$(git tag -l "internal/${today}.*" \
+                | sed "s|internal/${today}\.||" \
+                | grep -E '^[0-9]+$' \
+                | sort -n \
+                | tail -1 || true)
+    next=$(( ${highest:-0} + 1 ))
+    tag="internal/${today}.${next}"
+
+    local head_sha head_subject branch previous
+    head_sha=$(git rev-parse --short HEAD)
+    head_subject=$(git log -1 --pretty=%s)
+    branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null || echo "detached HEAD")
+    previous=$(git tag --merged HEAD --sort=-creatordate -l "build/*" "internal/*" | head -1 || true)
+
+    echo ""
+    bold "Internal build request"
+    echo "  Tag:     $tag"
+    echo "  Commit:  $head_sha — $head_subject ($branch)"
+    echo "  Version: $(current_version) (from Version.xcconfig at HEAD)"
+    echo ""
+    if [[ -n "$previous" ]]; then
+        echo "Commits since $previous:"
+        git log --no-merges --format='  %h %s' "$previous..HEAD"
+    else
+        echo "No earlier build/* or internal/* tag: this build covers the whole history."
+    fi
+    echo ""
+    echo "Xcode Cloud's internal TestFlight workflow must be set to trigger"
+    echo "on tags matching 'internal/*'. If it isn't, this tag will push but"
+    echo "no build will run."
+    echo ""
+
+    if $dry_run; then
+        blue "Dry run complete — no tag created."
+        return 0
+    fi
+
+    confirm "Create and push $tag? [y/N]" \
+        || { echo "Aborted."; return 0; }
+
+    git tag -a "$tag" -m "Internal build ${tag} from ${head_sha}"
+    git push origin "$tag"
+    green "Pushed $tag."
+}
+
 # ── refresh-notes ───────────────────────────────────────────────────────────
 
 cmd_refresh_notes() {
@@ -778,6 +853,7 @@ case "$cmd" in
     refresh-notes)  cmd_refresh_notes "$@" ;;
     check-schema)   cmd_check_schema "$@" ;;
     archive)        cmd_archive "$@" ;;
+    internal)       cmd_internal "$@" ;;
     ship)           cmd_ship "$@" ;;
     *)              usage ;;
 esac

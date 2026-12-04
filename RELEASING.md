@@ -29,7 +29,7 @@ its own.
 
 ## The subcommands
 
-All five live in `release.sh`. They're deliberately boring and
+All six live in `release.sh`. They're deliberately boring and
 single-purpose.
 
 ### `release.sh bump [patch|minor|major]`
@@ -151,6 +151,26 @@ against producing a build tag on a train Apple has closed; the fix is
 to `bump` first. The guard only fires on `main` — if you've checked
 out an old `v`-tag in detached HEAD and want to rebuild that version
 (see "Rebuilding an older version" below), it lets you through.
+
+### `release.sh internal`
+
+Says: "Put what's on HEAD in front of internal testers."
+
+It creates a tag named `internal/<date>.<n>` (e.g. `internal/2026-12-04.1`,
+with `<n>` counting up through the day) on the current commit and pushes
+it. Xcode Cloud's internal TestFlight workflow should fire on
+`internal/*` tags. It lists the commits since the last `build/*` or
+`internal/*` tag, so you can see what testers will get.
+
+It does **not** change the version, check the release notes or need a
+`bump` first: internal builds are dogfood, not submissions. It does run
+`check-schema` first, because an internal build syncs with the same
+CloudKit Production schema as any other TestFlight build. It works from
+any branch, so you can hand testers a feature branch before it merges.
+
+On Xcode Cloud, an internal build is treated like a build of a `main`
+commit: once the current train has shipped, it gets the provisional
+next-patch version (see "Between ship and the next bump").
 
 ### `release.sh ship`
 
@@ -337,8 +357,9 @@ This is a one-time UI change in App Store Connect → Xcode Cloud →
 Workflows → (the archive workflow) → Start Conditions. It cannot be
 scripted from the repo.
 
-The internal TestFlight workflow (if you have one) is independent and
-doesn't need changing.
+For `release.sh internal`, give the internal TestFlight workflow (if you
+have one) a start condition of **Tag changes** matching `internal/*`,
+alongside or instead of branch changes on `main`.
 
 ## How CI handles the version
 
@@ -361,7 +382,8 @@ is to run `bump` before pushing the build tag, not to paper over the
 closed train. `release.sh archive` enforces this client-side
 with the guard described above.
 
-**Marketing version on main-commit builds (internal TestFlight).** If
+**Marketing version on main-commit and `internal/*` builds (internal
+TestFlight).** If
 a `vX.Y.Z` tag matching the current `MARKETING_VERSION` exists, the
 CI script provisionally bumps the patch component for that build
 only. The committed `Version.xcconfig` is unchanged. The CI log
