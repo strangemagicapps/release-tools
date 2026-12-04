@@ -162,6 +162,16 @@ require_clean_tree() {
         || die "working tree is not clean. Commit or stash changes first."
 }
 
+# Dies unless HEAD is the main branch. Every commit this script makes is
+# pushed to main, so it must be made there.
+# Args: <message prefix>
+require_on_main() {
+    local branch
+    branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null || echo "detached HEAD")
+    [[ "$branch" == "main" ]] \
+        || die "$1 must happen on main (currently on '$branch')"
+}
+
 require_git_cliff() {
     command -v git-cliff &>/dev/null \
         || die "git-cliff is not installed. brew install git-cliff"
@@ -214,10 +224,7 @@ cmd_bump() {
         esac
     done
 
-    local branch
-    branch=$(git branch --show-current)
-    [[ "$branch" == "main" ]] \
-        || die "bumps must happen on main (currently on '$branch')"
+    require_on_main "bumps"
     require_clean_tree
     require_git_cliff
 
@@ -366,6 +373,13 @@ refresh_release_notes_if_stale() {
     fi
     case "$choice" in
         [Rr])
+            # Refreshing commits and pushes to main. Elsewhere (a feature
+            # branch, or an old v-tag checked out to rebuild it) only
+            # keep or abort make sense.
+            ( require_on_main "refreshing the notes" ) || {
+                rm -f "$tmp_notes"
+                die "switch to main to refresh the notes, or keep them (k, or --keep-notes)."
+            }
             mv "$tmp_notes" "$notes_file"
             git add "$notes_file"
             git commit -m "chore(release): refresh v${version} notes"
@@ -735,6 +749,8 @@ replace_release_notes() {
         blue "Dry run complete — no changes made."
         return 0
     fi
+
+    require_on_main "replacing the notes"
 
     confirm "Replace $notes_file with $NOTES_FILE? [y/N]" \
         || { echo "Aborted."; return 0; }
