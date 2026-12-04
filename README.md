@@ -77,7 +77,7 @@ post-clone script and the skill; the `@v1` in `release.yml` pins the
 workflow. To move to a newer release:
 
 ```sh
-git -C Scripts/release-tools fetch --tags
+git -C Scripts/release-tools fetch --tags --force
 git -C Scripts/release-tools checkout v1.2.0   # or the moving v1 tag
 git add Scripts/release-tools
 git commit -m "chore: update release-tools to v1.2.0"
@@ -85,6 +85,12 @@ git commit -m "chore: update release-tools to v1.2.0"
 
 A new major version (`v2`) also means changing `@v1` in
 `.github/workflows/release.yml`.
+
+`--force` matters: the moving `v1` tag changes with each release, and
+without it git refuses to update a clone's old copy ("would clobber
+existing tag"). The same error stops a plain `git pull` in the app
+while the pull fetches the submodule; fix it with the `fetch` line
+above, then pull again.
 
 ### Versioning this repository
 
