@@ -47,8 +47,20 @@
 #       Mark that the current MARKETING_VERSION actually shipped. Pushes
 #       a v<version> tag, which triggers the GitHub Release workflow.
 #
-# All five accept --dry-run. See RELEASING.md beside this script for
-# worked examples.
+# All five accept --dry-run. For scripted runs (a Claude Code skill, say):
+#
+#   --yes               Answer yes at every confirmation prompt. At the
+#                       refresh/keep/abort notes prompt that means refresh,
+#                       unless --keep-notes is given. It never confirms a
+#                       CloudKit schema deploy: that stays a human answer.
+#   --keep-notes        Keep the committed notes at the refresh/keep/abort
+#                       prompt (refresh-notes, archive).
+#   --notes-file <path> Commit this file as release-notes/v<version>.md
+#                       instead of the git-cliff output (bump,
+#                       refresh-notes). Keep it outside the repository.
+#
+# Without these, every prompt behaves as before. See RELEASING.md beside
+# this script for worked examples.
 
 set -euo pipefail
 
@@ -85,6 +97,12 @@ Commands:
 
 Options:
   --dry-run                  Show what would happen without making changes.
+  --yes                      Answer yes at every confirmation prompt (never
+                             the CloudKit schema prompt).
+  --keep-notes               Keep committed notes at the refresh/keep/abort
+                             prompt (refresh-notes, archive).
+  --notes-file <path>        Commit this file as the release notes (bump,
+                             refresh-notes). Keep it outside the repository.
   -h, --help                 Show this message.
 
 See RELEASING.md in $TOOLS_DIR for the full workflow and worked examples.
@@ -141,6 +159,33 @@ require_clean_tree() {
 require_git_cliff() {
     command -v git-cliff &>/dev/null \
         || die "git-cliff is not installed. brew install git-cliff"
+}
+
+# Asks a yes/no question. With --yes it answers yes without reading.
+# Args: <prompt>
+# Returns 0 for yes, 1 for anything else.
+confirm() {
+    local prompt="$1" answer
+    if $ASSUME_YES; then
+        echo "$prompt y (--yes)"
+        return 0
+    fi
+    # Without a terminal, `read` hits end of input: fail as the old bare
+    # `read` did under `set -e`, rather than carry on as if told no.
+    read -r -p "$prompt " answer \
+        || die "no answer to \"$prompt\" (no terminal?). Run it in a terminal, or pass --yes."
+    [[ "$answer" =~ ^[Yy]$ ]]
+}
+
+# Checks --notes-file before anything is changed: it must exist, hold
+# something, and sit outside the repository (inside, it would dirty the
+# tree that every subcommand requires clean).
+check_notes_file() {
+    [[ -f "$NOTES_FILE" ]] || die "--notes-file $NOTES_FILE does not exist."
+    [[ -s "$NOTES_FILE" ]] || die "--notes-file $NOTES_FILE is empty."
+    case "$NOTES_FILE" in
+        "$PWD"/*) die "--notes-file must sit outside the repository (try a file from mktemp)." ;;
+    esac
 }
 
 # A lower-case, file-name-safe form of the app name, for temporary files.
@@ -210,21 +255,33 @@ cmd_bump() {
     git-cliff --config "$CLIFF_APPSTORE_CONFIG" --unreleased --strip header --tag "$new_tag"
     echo ""
 
+    if [[ -n "$NOTES_FILE" ]]; then
+        blue "── App Store notes to commit (from $NOTES_FILE) ──"
+        echo ""
+        cat "$NOTES_FILE"
+        echo ""
+    fi
+
     if $dry_run; then
         blue "Dry run complete — no changes made."
         return 0
     fi
 
-    read -r -p "Bump MARKETING_VERSION to $new_version? [y/N] " confirm
-    [[ "$confirm" =~ ^[Yy]$ ]] || { echo "Aborted."; return 0; }
+    confirm "Bump MARKETING_VERSION to $new_version? [y/N]" \
+        || { echo "Aborted."; return 0; }
 
     sed -i '' "s/^MARKETING_VERSION = .*/MARKETING_VERSION = ${new_version}/" Version.xcconfig
     green "Updated Version.xcconfig → $new_version"
 
     local notes_file="release-notes/${new_tag}.md"
     mkdir -p release-notes
-    git-cliff --config "$CLIFF_APPSTORE_CONFIG" --unreleased --strip header --tag "$new_tag" > "$notes_file"
-    green "Wrote App Store notes → $notes_file"
+    if [[ -n "$NOTES_FILE" ]]; then
+        cp "$NOTES_FILE" "$notes_file"
+        green "Wrote App Store notes from $NOTES_FILE → $notes_file"
+    else
+        git-cliff --config "$CLIFF_APPSTORE_CONFIG" --unreleased --strip header --tag "$new_tag" > "$notes_file"
+        green "Wrote App Store notes → $notes_file"
+    fi
 
     git add Version.xcconfig "$notes_file"
     git commit -m "chore(release): prepare ${new_tag}"
@@ -288,10 +345,19 @@ refresh_release_notes_if_stale() {
         return 0
     fi
 
-    echo "  [r] refresh from git-cliff (overwrite the committed notes)"
-    echo "  [k] keep the committed notes and continue"
-    echo "  [a] abort"
-    read -r -p "Choice? [r/k/a] " choice
+    local choice
+    if $KEEP_NOTES; then
+        choice=k
+        echo "Keeping the committed notes (--keep-notes)."
+    elif $ASSUME_YES; then
+        choice=r
+        echo "Refreshing from git-cliff (--yes)."
+    else
+        echo "  [r] refresh from git-cliff (overwrite the committed notes)"
+        echo "  [k] keep the committed notes and continue"
+        echo "  [a] abort"
+        read -r -p "Choice? [r/k/a] " choice
+    fi
     case "$choice" in
         [Rr])
             mv "$tmp_notes" "$notes_file"
@@ -424,6 +490,13 @@ check_cloudkit_schema() {
         return 0
     fi
 
+    # Only a person can say the dashboard has been updated, so --yes
+    # doesn't answer this one.
+    if $ASSUME_YES; then
+        red "--yes can't confirm a CloudKit schema deploy. Deploy the fields, then run this step yourself without --yes."
+        return 1
+    fi
+
     read -r -p "Have you deployed these fields to CloudKit Production? [y/N] " confirm
     [[ "$confirm" =~ ^[Yy]$ ]] || return 1
     return 0
@@ -525,8 +598,8 @@ Run '$SELF bump [patch|minor|major]' to start the next train, then re-run archiv
         return 0
     fi
 
-    read -r -p "Create and push $tag? [y/N] " confirm
-    [[ "$confirm" =~ ^[Yy]$ ]] || { echo "Aborted."; return 0; }
+    confirm "Create and push $tag? [y/N]" \
+        || { echo "Aborted."; return 0; }
 
     git tag -a "$tag" -m "Archive ${tag} from ${head_sha}"
     git push origin "$tag"
@@ -552,8 +625,50 @@ cmd_refresh_notes() {
     [[ -n "$version" ]] \
         || die "could not read MARKETING_VERSION from Version.xcconfig"
 
+    if [[ -n "$NOTES_FILE" ]]; then
+        replace_release_notes "$version" "$dry_run"
+        return 0
+    fi
+
     refresh_release_notes_if_stale "$version" verbose "$dry_run" \
         || { echo "Aborted."; return 0; }
+}
+
+# Replaces the committed release-notes/v<version>.md with --notes-file,
+# for notes polished by hand or by a skill since `bump`.
+# Args: <version> <dry_run_bool>
+replace_release_notes() {
+    local version="$1"
+    local dry_run="$2"
+    local notes_file="release-notes/v${version}.md"
+
+    [[ -f "$notes_file" ]] \
+        || die "no $notes_file yet — run 'bump' first."
+
+    if cmp -s "$NOTES_FILE" "$notes_file"; then
+        green "$notes_file already matches $NOTES_FILE."
+        return 0
+    fi
+
+    echo ""
+    blue "Diff (committed → $NOTES_FILE):"
+    echo ""
+    diff "$notes_file" "$NOTES_FILE" || true
+    echo ""
+
+    if $dry_run; then
+        blue "Dry run complete — no changes made."
+        return 0
+    fi
+
+    confirm "Replace $notes_file with $NOTES_FILE? [y/N]" \
+        || { echo "Aborted."; return 0; }
+
+    cp "$NOTES_FILE" "$notes_file"
+    git add "$notes_file"
+    git commit -m "chore(release): refresh v${version} notes"
+    git push origin main
+    green "Replaced $notes_file and pushed to main."
 }
 
 # ── ship ────────────────────────────────────────────────────────────────────
@@ -597,8 +712,8 @@ cmd_ship() {
         return 0
     fi
 
-    read -r -p "Mark $tag as shipped? [y/N] " confirm
-    [[ "$confirm" =~ ^[Yy]$ ]] || { echo "Aborted."; return 0; }
+    confirm "Mark $tag as shipped? [y/N]" \
+        || { echo "Aborted."; return 0; }
 
     git tag -a "$tag" -m "Release $tag"
     git push origin "$tag"
@@ -616,7 +731,47 @@ case "$cmd" in
     -h|--help|help) usage 0 ;;
 esac
 
+# Options for scripted runs, taken out before each subcommand sees its
+# arguments. See the header for what they do.
+ASSUME_YES=false
+KEEP_NOTES=false
+NOTES_FILE=""
+args=()
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --yes)        ASSUME_YES=true ;;
+        --keep-notes) KEEP_NOTES=true ;;
+        --notes-file)
+            [[ $# -ge 2 ]] || die "--notes-file needs a path."
+            NOTES_FILE="$2"
+            shift
+            ;;
+        *)            args+=("$1") ;;
+    esac
+    shift
+done
+
+if [[ -n "$NOTES_FILE" ]]; then
+    case "$cmd" in
+        bump|refresh-notes) ;;
+        *) die "--notes-file only works with bump and refresh-notes." ;;
+    esac
+    $KEEP_NOTES && die "--notes-file and --keep-notes don't go together."
+    # Resolve it before load_app_config moves to the repository root.
+    NOTES_FILE="$(cd "$(dirname "$NOTES_FILE")" && pwd)/$(basename "$NOTES_FILE")"
+fi
+if $KEEP_NOTES; then
+    case "$cmd" in
+        refresh-notes|archive) ;;
+        *) die "--keep-notes only works with refresh-notes and archive." ;;
+    esac
+fi
+
 load_app_config
+[[ -z "$NOTES_FILE" ]] || check_notes_file
+
+# Bash 3.2 treats "${args[@]}" on an empty array as unset under set -u.
+set -- ${args[@]+"${args[@]}"}
 
 case "$cmd" in
     bump)           cmd_bump "$@" ;;
