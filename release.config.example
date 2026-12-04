@@ -14,3 +14,8 @@ app_name = MyApp
 
 # Optional. The CloudKit container named in the schema checklist.
 # cloudkit_container = iCloud.com.example.MyApp
+
+# Optional. The voice the /release skill writes App Store notes in:
+# either a description, or a path (from the repository root) to a style
+# file. Without it the skill writes plain, friendly British English.
+# notes_voice = British English, the game's theatrical voice

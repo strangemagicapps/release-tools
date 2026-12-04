@@ -170,7 +170,10 @@ confirm() {
         echo "$prompt y (--yes)"
         return 0
     fi
-    read -r -p "$prompt " answer
+    # Without a terminal, `read` hits end of input: fail as the old bare
+    # `read` did under `set -e`, rather than carry on as if told no.
+    read -r -p "$prompt " answer \
+        || die "no answer to \"$prompt\" (no terminal?). Run it in a terminal, or pass --yes."
     [[ "$answer" =~ ^[Yy]$ ]]
 }
 
